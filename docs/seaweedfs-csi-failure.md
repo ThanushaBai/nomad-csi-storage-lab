@@ -33,3 +33,10 @@ SeaweedFS could not be benchmarked via CSI, native FUSE, or S3+s3fs in this
 WSL2 single-node lab. This supports the hypothesis that S3-only storage behind
 FUSE is not a reliable POSIX replacement. SeaweedFS is documented as
 "not benchmarked in this environment"; baseline Docker volume numbers stand.
+
+## Attempt 4: s3fs with cache disabled
+- Added: stat_cache_expire=0, max_stat_cache_size=0, dir_cache_timeout=0
+- Result: "fuse: unknown option `dir_cache_timeout=0`" (s3fs version too old; -o no_dir_cache required)
+- Retry with -o no_dir_cache: mount failed again.
+- Verdict: s3fs could not be forced to write through to SeaweedFS S3 in this environment.
+  fio results over s3fs are invalid (local cache, not S3). SeaweedFS closed as unbenchmarkable.
