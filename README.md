@@ -100,3 +100,23 @@ numjobs=4 produces 4 entries per QD16 job — expected, not a bug.
 
 Next
 Block 3: SeaweedFS as a Nomad CSI volume (plugin, volume, test job, privilege notes).
+
+---
+
+## SeaweedFS: investigation and verdict
+
+**Status:** Investigated, not benchmarked. All attempts documented in `docs/seaweedfs-csi-failure.md`.
+
+**What was tested:**
+
+1. **Official Nomad CSI node plugin** — deployment failed. The official deployment requires 3+ nodes with static IPs and a PostgreSQL filer backend. This single-node WSL2 lab does not meet those prerequisites.
+2. **Native FUSE mount (`weed mount`)** — failed. The `chrislusf/seaweedfs` image drops privileges to UID 1000; `--user root` does not change it. A host bind mount with `:rshared` failed with `path ... is mounted on / but it is not a shared mount`. After `sudo mount --make-shared /`, the mount point was still not available. WSL2 mount propagation limits native FUSE mounts from containers.
+3. **S3 gateway + s3fs** — partially worked, but not benchmarkable:
+   - The working gateway setup: `docker run -e AWS_ACCESS_KEY_ID=admin -e AWS_SECRET_ACCESS_KEY=secret -e S3_BUCKET=testvol chrislusf/seaweedfs` (default `mini` entrypoint). AWS CLI `s3 ls` listed `testvol`.
+   - s3fs v1.93 mounted successfully (`s3fs on /mnt/s3 type fuse.s3fs`).
+   - First write failed: `Software caused connection abort`. Debug logs showed `Could not resolve host: host.docker.internal` plus an s3fs version older than SeaweedFS's documented minimum (2024.12.0+).
+   - An earlier s3fs run produced a valid 80 KB JSON at ~1122 MB/s — but `aws s3 ls s3://testvol/ --recursive` was empty. fio wrote to local cache, not S3. Those files are renamed `INVALID-localdisk*` and are not used as results.
+
+**Why it matters for the task:** These failures directly support the hypothesis "S3-only storage behind FUSE may not be POSIX." s3fs can mount SeaweedFS S3, but writes do not complete reliably in this environment. SeaweedFS is therefore documented as **not benchmarked**, and the baseline Docker volume numbers remain the only valid reference.
+
+**Lesson learned:** Always verify the backing store after a benchmark. A valid JSON file can still be wrong if the mount silently fell back to local disk. The bucket check (`aws s3 ls`) is mandatory before trusting any s3fs/fio number.

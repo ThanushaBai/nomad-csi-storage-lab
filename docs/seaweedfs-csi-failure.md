@@ -40,3 +40,11 @@ FUSE is not a reliable POSIX replacement. SeaweedFS is documented as
 - Retry with -o no_dir_cache: mount failed again.
 - Verdict: s3fs could not be forced to write through to SeaweedFS S3 in this environment.
   fio results over s3fs are invalid (local cache, not S3). SeaweedFS closed as unbenchmarkable.
+
+## Attempt 5: s3fs with working credentials (final)
+- Gateway: `chrislusf/seaweedfs` with `-e AWS_ACCESS_KEY_ID=admin -e AWS_SECRET_ACCESS_KEY=secret -e S3_BUCKET=testvol`
+- AWS CLI: `aws s3 ls` listed `testvol` (credentials work)
+- s3fs mount: `s3fs on /mnt/s3 type fuse.s3fs` (mount succeeded)
+- Write test: `echo hello > /mnt/s3/testfile.txt` FAILED with "Software caused connection abort"
+- Verdict: s3fs can mount SeaweedFS S3 but cannot write through it.
+  SeaweedFS S3 is not a reliable POSIX backend for s3fs in this lab.
