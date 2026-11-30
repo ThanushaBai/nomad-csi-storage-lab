@@ -120,3 +120,53 @@ Block 3: SeaweedFS as a Nomad CSI volume (plugin, volume, test job, privilege no
 **Why it matters for the task:** These failures directly support the hypothesis "S3-only storage behind FUSE may not be POSIX." s3fs can mount SeaweedFS S3, but writes do not complete reliably in this environment. SeaweedFS is therefore documented as **not benchmarked**, and the baseline Docker volume numbers remain the only valid reference.
 
 **Lesson learned:** Always verify the backing store after a benchmark. A valid JSON file can still be wrong if the mount silently fell back to local disk. The bucket check (`aws s3 ls`) is mandatory before trusting any s3fs/fio number.
+
+---
+
+## RustFS: investigation and verdict
+
+**Status:** S3 backend works, FUSE write fails. Documented in `docs/rustfs-notes.md`.
+
+**What worked:**
+- Container: `rustfs/rustfs:latest`, ports 9000 (S3) and 9001 (console)
+- Credentials: `RUSTFS_ACCESS_KEY=rustfsadmin`, `RUSTFS_SECRET_KEY=rustfsadmin`
+- Health: `{"service":"rustfs-endpoint","status":"ok"}`
+- Bucket: `rustfs-test` created via AWS CLI, region `us-east-1`
+- Bucket list: `2026-11-30 15:04:06 rustfs-test`
+
+**What failed:**
+- Startup with `RUSTFS_SECRET_KEY=secret`: `[FATAL] Command parse failed: error: RUSTFS_SECRET_KEY must be at least 8 bytes`. Fixed by using the 12-character default pair.
+- s3fs mount: succeeded (`s3fs on /mnt/s3 type fuse.s3fs`)
+- First write: failed with `Software caused connection abort`
+- Retry with `-o nocopyapi -o norenameapi`: same failure
+- AWS CLI works against the same bucket; only s3fs writes fail
+
+**Verdict:** RustFS S3 is healthy, but s3fs cannot write through it in this lab. Same failure mode as SeaweedFS.
+
+---
+
+## Combined S3-behind-FUSE finding
+
+Both SeaweedFS and RustFS reached the same state:
+
+| Step | SeaweedFS | RustFS |
+|---|---|---|
+| S3 backend reachable | ✅ (after `mini` + env credentials) | ✅ |
+| AWS CLI lists bucket | ✅ | ✅ |
+| s3fs mount | ✅ | ✅ |
+| First s3fs write | ❌ `Software caused connection abort` | ❌ same error |
+| `nocopyapi` / `norenameapi` | not tried | ❌ same error |
+
+This is the strongest evidence in the lab for the task hypothesis: **S3-only storage behind FUSE may not be POSIX.** Two independent S3 implementations fail at the same point, with the same error, while AWS CLI works against both. The failure is in the s3fs POSIX-to-S3 translation layer, not in the storage backend.
+
+**What this means for the report:**
+- SeaweedFS and RustFS are **not benchmarkable via the shared fio job file** in this environment.
+- The baseline Docker volume results are the only valid reference numbers.
+- Failed attempts are evidence: exact errors, timestamps, and the `INVALID-localdisk*` files are kept.
+
+**What was NOT tested:**
+- RustFS native FUSE (if it exists) — only s3fs was tried
+- SeaweedFS CSI with a real multi-node cluster and PostgreSQL filer
+- Any FUSE path with `fio` after a successful write test (none succeeded)
+
+**Lesson learned:** A valid JSON from fio is not proof. The bucket check (`aws s3 ls`) and a simple `echo > file` write test are mandatory before trusting any s3fs benchmark. Two runs in this lab produced 80 KB JSONs against local disk because the mount silently fell back. Those files are renamed `INVALID-localdisk*`.
