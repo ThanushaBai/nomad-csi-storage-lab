@@ -33,3 +33,14 @@ for this workload. RustFS not benchmarked via the shared fio job file.
 - Failed attempt: raw files started with fio warnings ("file smallfile.N may be ignored");
   fixed with sed -n '/^{/,$p'. Original 406 KB text files kept.
 - Deviation: no separate read pass; create+delete only. Noted in Limits.
+
+## Small-files baseline (Docker volume)
+- Job: fio-jobs/small-files.fio, hash 56b66258223960ff6aafb44181feb49ca0b9dc436f66410395278612808913e7
+- 10,000 files, 4 KB each, write + unlink=1 in one job
+- run1: 333 IOPS / 1333 KB/s (cold volume outlier)
+- run2: 1000 IOPS / 4000 KB/s
+- run3: 1000 IOPS / 4000 KB/s
+- Raw: raw/smallfiles-run{1,2,3}-clean.json
+- Failed attempt: raw files started with fio warnings ("file smallfile.N may be ignored");
+  fixed with sed -n '/^{/,$p'. Original 406 KB text files kept.
+- Deviation: no separate read pass; create+delete only. Noted in Limits.
