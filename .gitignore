@@ -3,3 +3,7 @@ raw/
 data/
 *.qcow2
 *.img
+rustfs-data/
+rustfs-logs/
+seaweedfs-data/
+[FATAL]*
