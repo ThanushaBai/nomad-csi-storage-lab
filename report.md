@@ -61,8 +61,8 @@ See `docs/research.md`. One table per option (SeaweedFS, RustFS, MinIO, Garage) 
 - Docker 29.10.0; Nomad v2.1.1 dev mode; Consul v2.1.0 dev mode.
 - Baseline: named Docker volume `fio-baseline`, `xridge/fio:latest`.
 - Small files: named Docker volume `fio-smallfiles`, 10,000 files of 4 KB, write + unlink.
-- SeaweedFS: `chrislusf/seaweedfs` with `mini`, env credentials `admin`/`secret`, bucket `testvol`.
-- RustFS: `rustfs/rustfs:latest`, env credentials `rustfsadmin`/`rustfsadmin`, bucket `rustfs-test`.
+- SeaweedFS: `chrislusf/seaweedfs` with `mini`, env credentials `[REDACTED-USER]`/`[REDACTED-PASS], bucket `testvol`.
+- RustFS: `rustfs/rustfs:latest`, env credentials `[REDACTED-USER]`/`[REDACTED-PASS], bucket `rustfs-test`.
 - Reset procedure: `docker rm -f <containers>`; `docker volume rm fio-baseline fio-smallfiles`.
 
 ## 6. Results

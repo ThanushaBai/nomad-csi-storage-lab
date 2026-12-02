@@ -3,13 +3,13 @@
 ## Startup (working)
 - Image: rustfs/rustfs:latest
 - Container: rustfs, ports 9000 (S3), 9001 (console)
-- Env: RUSTFS_ACCESS_KEY=rustfsadmin, RUSTFS_SECRET_KEY=rustfsadmin
+- Env: RUSTFS_ACCESS_KEY=[REDACTED-USER], RUSTFS_SECRET_KEY=[REDACTED-PASS]
 - Health: {"service":"rustfs-endpoint","status":"ok"}
 - Bucket: rustfs-test created via `aws-cli s3 mb`, region us-east-1
 - Bucket list: 2026-11-30 15:04:06 rustfs-test
 
 ## Failed attempt
-- RUSTFS_SECRET_KEY=secret -> "[FATAL] Command parse failed: error: RUSTFS_SECRET_KEY must be at least 8 bytes"
+- RUSTFS_SECRET_KEY=[REDACTED-PASS] -> "[FATAL] Command parse failed: error: RUSTFS_SECRET_KEY must be at least 8 bytes"
 - Fixed with 12-character default pair.
 
 ## s3fs attempts

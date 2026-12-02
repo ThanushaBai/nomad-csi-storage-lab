@@ -117,7 +117,7 @@ Method notes:
 1. **Official Nomad CSI node plugin** — deployment failed. The official deployment requires 3+ nodes with static IPs and a PostgreSQL filer backend. This single-node WSL2 lab does not meet those prerequisites.
 2. **Native FUSE mount (`weed mount`)** — failed. The `chrislusf/seaweedfs` image drops privileges to UID 1000; `--user root` does not change it. A host bind mount with `:rshared` failed with `path ... is mounted on / but it is not a shared mount`. After `sudo mount --make-shared /`, the mount point was still not available. WSL2 mount propagation limits native FUSE mounts from containers.
 3. **S3 gateway + s3fs** — partially worked, but not benchmarkable:
-   - The working gateway setup: `docker run -e AWS_ACCESS_KEY_ID=admin -e AWS_SECRET_ACCESS_KEY=secret -e S3_BUCKET=testvol chrislusf/seaweedfs` (default `mini` entrypoint). AWS CLI `s3 ls` listed `testvol`.
+   - The working gateway setup: `docker run -e AWS_ACCESS_KEY_ID=[REDACTED-USER] -e AWS_SECRET_ACCESS_KEY=[REDACTED-PASS] -e S3_BUCKET=testvol chrislusf/seaweedfs` (default `mini` entrypoint). AWS CLI `s3 ls` listed `testvol`.
    - s3fs v1.93 mounted successfully (`s3fs on /mnt/s3 type fuse.s3fs`).
    - First write failed: `Software caused connection abort`. Debug logs showed `Could not resolve host: host.docker.internal` plus an s3fs version older than SeaweedFS's documented minimum (2024.12.0+).
    - An earlier s3fs run produced a valid 80 KB JSON at ~1122 MB/s — but `aws s3 ls s3://testvol/ --recursive` was empty. fio wrote to local cache, not S3. Those files are renamed `INVALID-localdisk*` and are not used as results.
@@ -134,13 +134,13 @@ Method notes:
 
 **What worked:**
 - Container: `rustfs/rustfs:latest`, ports 9000 (S3) and 9001 (console)
-- Credentials: `RUSTFS_ACCESS_KEY=rustfsadmin`, `RUSTFS_SECRET_KEY=rustfsadmin`
+- Credentials: `RUSTFS_ACCESS_KEY=[REDACTED-USER]`, `RUSTFS_SECRET_KEY=[REDACTED-PASS]`
 - Health: `{"service":"rustfs-endpoint","status":"ok"}`
 - Bucket: `rustfs-test` created via AWS CLI, region `us-east-1`
 - Bucket list: `2026-11-30 15:04:06 rustfs-test`
 
 **What failed:**
-- Startup with `RUSTFS_SECRET_KEY=secret`: `[FATAL] Command parse failed: error: RUSTFS_SECRET_KEY must be at least 8 bytes`. Fixed by using the 12-character default pair.
+- Startup with `RUSTFS_SECRET_KEY=[REDACTED-PASS]`: `[FATAL] Command parse failed: error: RUSTFS_SECRET_KEY must be at least 8 bytes`. Fixed by using the 12-character default pair.
 - s3fs mount: succeeded (`s3fs on /mnt/s3 type fuse.s3fs`)
 - First write: failed with `Software caused connection abort`
 - Retry with `-o nocopyapi -o norenameapi`: same failure
