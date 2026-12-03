@@ -19,7 +19,7 @@
 | fio | xridge/fio:latest |
 | fio job hash (block I/O) | dc360f5b6ecceee16c1a98abfb8f25f0e56daac691af6b630c4903dc868a35e6 |
 | fio job hash (small files) | 56b66258223960ff6aafb44181feb49ca0b9dc436f66410395278612808913e7 |
-| Git commits | 2ab311b (small files), 2d79555 (failure drill), research in docs/research.md |
+| Git commits | f3c814a (small files), 2d79555 (failure drill), research in docs/research.md |
 
 Lab numbers are relative, not production numbers.
 
