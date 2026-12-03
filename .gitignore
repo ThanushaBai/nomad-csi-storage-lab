@@ -1,5 +1,4 @@
 *.log
-raw/
 data/
 *.qcow2
 *.img
@@ -7,3 +6,11 @@ rustfs-data/
 rustfs-logs/
 seaweedfs-data/
 [FATAL]*
+raw/*
+!raw/fio-baseline-run1.json
+!raw/fio-baseline-run2.json
+!raw/fio-baseline-run3.json
+!raw/baseline-table.txt
+!raw/smallfiles-run1-clean.json
+!raw/smallfiles-run2-clean.json
+!raw/smallfiles-run3-clean.json
