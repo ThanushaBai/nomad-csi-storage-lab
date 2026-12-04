@@ -1,10 +1,8 @@
 # Nomad CSI storage lab
 
-Testing whether self-hosted storage (SeaweedFS, RustFS) can replace Docker
-volumes as Nomad CSI volumes, and what it costs in speed and safety.
+Testing whether self-hosted storage (SeaweedFS, RustFS) can replace Docker volumes as Nomad CSI volumes, and what it costs in speed and safety.
 
-**Status:** Baseline complete (3 runs). SeaweedFS and RustFS investigated — both
-S3 backends work, but s3fs writes fail. See verdicts below.
+**Status:** Baseline complete (3 runs). SeaweedFS and RustFS investigated — both S3 backends work, but s3fs writes fail.
 
 ## Environment
 
@@ -24,7 +22,7 @@ Lab numbers are relative, not production numbers.
 
 ## Repo layout
 
-```
+```text
 fio-jobs/      fio job files (shared across all options)
 nomad-jobs/    Nomad job and volume HCL
 scripts/       helper scripts (metric extraction)
@@ -34,10 +32,9 @@ raw/           working dir, gitignored, held locally as evidence
 
 ## Reproduce the baseline (Docker volume)
 
-The baseline is a plain Docker volume, run with the shared fio job file
-**three times**. The job file hash is:
+The baseline is a plain Docker volume, run with the shared fio job file **three times**. The job file hash is:
 
-```
+```text
 dc360f5b6ecceee16c1a98abfb8f25f0e56daac691af6b630c4903dc868a35e6  fio-jobs/csi-benchmark.fio
 ```
 
@@ -97,7 +94,19 @@ Source: `raw/fio-baseline-run{1,2,3}.json`, table: `raw/baseline-table.txt`
 Method notes:
 - QD16 IOPS is the sum of 4 fio worker jobs (`numjobs=4`).
 - `fsync-latency` is write-only; its read block is all zeros by design.
+- `fsync` p50 was 446 ns. This sub-microsecond latency indicates write-back caching at the WSL2 host level, not a true flush to physical disk. Therefore, it cannot be used as a measure of absolute durability.
 - Variance is high (seq write spread 416%) — WSL2 with 3.7 GiB RAM. First run is not comparable to later runs. Numbers are relative.
+
+## Small files baseline (Docker volume)
+
+Job file: `fio-jobs/small-files.fio`, hash `13018026a3024ca94d26ad65620f88acb5b161a6559764f920985b41f3b9f432`.  
+Raw: `raw/smallfiles-fix-run{1,2,3}-clean.json`.
+
+| Metric | run1 | run2 | run3 | median | spread |
+|---|---|---|---|---|---|
+| smallfiles write IOPS | 2791 | 4529 | 3982 | 3982 | 43.6% |
+
+Method note: 10,000 files of 4 KB each. `openfiles=1` was used to prevent hitting the container's file descriptor limit (which caused a failed run at 1020 files in an earlier attempt).
 
 ## Lessons from the job-file setup (failed attempts kept as evidence)
 
@@ -105,6 +114,7 @@ Method notes:
 2. `output-format` is a CLI option, not a job-file option. Putting it in `[global]` fails with `Bad option <output-format=json>` and drops the whole job.
 3. `group_reporting=1` collapses all jobs into one entry, so per-metric rows cannot be extracted. It was removed.
 4. `numjobs=4` produces 4 entries per QD16 job — expected, not a bug.
+5. `fio` hit the container's open file limit at 1020 files (out of 10,000). Fixed by adding `openfiles=1` so it writes and closes one file at a time.
 
 ---
 
@@ -119,8 +129,8 @@ Method notes:
 3. **S3 gateway + s3fs** — partially worked, but not benchmarkable:
    - The working gateway setup: `docker run -e AWS_ACCESS_KEY_ID=[REDACTED-USER] -e AWS_SECRET_ACCESS_KEY=[REDACTED-PASS] -e S3_BUCKET=testvol chrislusf/seaweedfs` (default `mini` entrypoint). AWS CLI `s3 ls` listed `testvol`.
    - s3fs v1.93 mounted successfully (`s3fs on /mnt/s3 type fuse.s3fs`).
-   - First write failed: `Software caused connection abort`. Debug logs showed `Could not resolve host: host.docker.internal` plus an s3fs version older than SeaweedFS's documented minimum (2024.12.0+).
-   - An earlier s3fs run produced a valid 80 KB JSON at ~1122 MB/s — but `aws s3 ls s3://testvol/ --recursive` was empty. fio wrote to local cache, not S3. Those files are renamed `INVALID-localdisk*` and are not used as results.
+   - First write failed: `Software caused connection abort`. An earlier debug log showed a `host.docker.internal` DNS issue, but after resolving DNS, the write still failed. This confirms the failure is in the s3fs POSIX layer, not the network.
+   - Two earlier s3fs runs produced valid 80 KB JSONs at ~1122 MB/s — but `aws s3 ls s3://testvol/ --recursive` was empty. `fio` wrote to local cache, not S3. Those files are renamed `INVALID-localdisk*` and are not used as results.
 
 **Why it matters for the task:** These failures directly support the hypothesis "S3-only storage behind FUSE may not be POSIX." s3fs can mount SeaweedFS S3, but writes do not complete reliably in this environment. SeaweedFS is therefore documented as **not benchmarked**, and the baseline Docker volume numbers remain the only valid reference.
 
@@ -174,4 +184,4 @@ This is the strongest evidence in the lab for the task hypothesis: **S3-only sto
 - SeaweedFS CSI with a real multi-node cluster and PostgreSQL filer
 - Any FUSE path with `fio` after a successful write test (none succeeded)
 
-**Lesson learned:** A valid JSON from fio is not proof. The bucket check (`aws s3 ls`) and a simple `echo > file` write test are mandatory before trusting any s3fs benchmark. Two runs in this lab produced 80 KB JSONs against local disk because the mount silently fell back. Those files are renamed `INVALID-localdisk*`.
+**Lesson learned:** A valid JSON from `fio` is not proof. The bucket check (`aws s3 ls`) and a simple `echo > file` write test are mandatory before trusting any s3fs benchmark. Two runs in this lab produced 80 KB JSONs against local disk because the mount silently fell back. Those files are renamed `INVALID-localdisk*`.
