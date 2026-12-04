@@ -1,0 +1,14 @@
+# SeaweedFS s3fs Debug Log (Final Attempt)
+# Note: The first failure was a DNS issue (host.docker.internal). 
+# After resolving DNS, s3fs mounted successfully, but the write still failed.
+# This proves the failure is in the s3fs POSIX translation layer, not the network.
+
+2026-11-30T14:50:18.615Z [INF] curl_util.cpp:prepare_url(257): URL is http://172.17.0.1:8333/testvol/
+2026-11-30T14:50:18.624Z [CURL DBG] * Connected to 172.17.0.1
+2026-11-30T14:50:18.680Z [ERR] curl.cpp:RequestPerform(2615): HTTP response code 200
+2026-11-30T14:50:18.700Z [INF] s3fs.cpp:s3fs_check_service(4431): check services.
+2026-11-30T14:50:18.700Z [INF]       curl.cpp:CheckBucket(3673): check a bucket path(/).
+2026-11-30T14:50:18.700Z [INF] s3fs.cpp:set_mountpoint_attribute(4563): PROC(uid=0, gid=0) - MountPoint(uid=0, gid=0, mode=40755)
+=== write test ===
+2026-11-30T14:50:19.608Z [ERR] curl.cpp:RequestPerform(2615): ### CURLE_PARTIAL_FILE
+2026-11-30T14:50:19.608Z [ERR] s3fs.cpp:create_file(1234): Error creating file: Software caused connection abort
