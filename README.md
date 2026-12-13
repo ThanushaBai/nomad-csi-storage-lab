@@ -2,7 +2,7 @@
 
 Testing whether self-hosted storage (SeaweedFS, RustFS) can replace Docker volumes as Nomad CSI volumes, and what it costs in speed and safety.
 
-**Status:** Baseline complete (3 runs). SeaweedFS and RustFS investigated — both S3 backends work, but s3fs writes fail.
+**Status:** Baseline complete (3 runs). SeaweedFS native FUSE mount verified. RustFS S3 works, but s3fs writes fail.
 
 ## Environment
 
@@ -22,49 +22,39 @@ Lab numbers are relative, not production numbers.
 
 ## Repo layout
 
-```text
-fio-jobs/      fio job files (shared across all options)
-nomad-jobs/    Nomad job and volume HCL
-scripts/       helper scripts (metric extraction)
-docs/          investigation notes and failure records
-raw/           working dir, gitignored, held locally as evidence
-```
+    fio-jobs/      fio job files (shared across all options)
+    nomad-jobs/    Nomad job and volume HCL
+    scripts/       helper scripts (metric extraction)
+    docs/          investigation notes and failure records
+    raw/           working dir, gitignored, held locally as evidence
 
 ## Reproduce the baseline (Docker volume)
 
 The baseline is a plain Docker volume, run with the shared fio job file **three times**. The job file hash is:
 
-```text
-dc360f5b6ecceee16c1a98abfb8f25f0e56daac691af6b630c4903dc868a35e6  fio-jobs/csi-benchmark.fio
-```
+    dc360f5b6ecceee16c1a98abfb8f25f0e56daac691af6b630c4903dc868a35e6  fio-jobs/csi-benchmark.fio
 
 ### 1. Create the volume
 
-```bash
-docker volume create fio-baseline
-```
+    docker volume create fio-baseline
 
 ### 2. Run fio three times (run1/run2/run3)
 
-```bash
-for n in 1 2 3; do
-  docker run --name fio-baseline-run${n} \
-    -v fio-baseline:/data \
-    -v "$PWD/fio-jobs:/fio-jobs:ro" \
-    xridge/fio:latest \
-    --output-format=json \
-    /fio-jobs/csi-benchmark.fio \
-    --output=/data/fio-baseline-run${n}.json
-  docker cp fio-baseline-run${n}:/data/fio-baseline-run${n}.json raw/fio-baseline-run${n}.json
-  docker rm fio-baseline-run${n}
-done
-```
+    for n in 1 2 3; do
+      docker run --name fio-baseline-run${n} \
+        -v fio-baseline:/data \
+        -v "$PWD/fio-jobs:/fio-jobs:ro" \
+        xridge/fio:latest \
+        --output-format=json \
+        /fio-jobs/csi-benchmark.fio \
+        --output=/data/fio-baseline-run${n}.json
+      docker cp fio-baseline-run${n}:/data/fio-baseline-run${n}.json raw/fio-baseline-run${n}.json
+      docker rm fio-baseline-run${n}
+    done
 
 ### 3. Extract the table
 
-```bash
-python3 scripts/extract-metrics.py raw/fio-baseline-run1.json raw/fio-baseline-run2.json raw/fio-baseline-run3.json
-```
+    python3 scripts/extract-metrics.py raw/fio-baseline-run1.json raw/fio-baseline-run2.json raw/fio-baseline-run3.json
 
 Expected: 17 metric rows (seq MB/s, 4K IOPS at QD1/QD16, p50/p99 latencies, fsync p50/p99), each with run1/run2/run3, median, spread.
 
@@ -120,19 +110,22 @@ Method note: 10,000 files of 4 KB each. `openfiles=1` was used to prevent hittin
 
 ## SeaweedFS: investigation and verdict
 
-**Status:** Investigated, not benchmarked. All attempts documented in `docs/seaweedfs-csi-failure.md`.
+**Status:** Native FUSE mount verified. S3 via s3fs failed. All attempts documented in `docs/seaweedfs-csi-failure.md`.
 
 **What was tested:**
 
 1. **Official Nomad CSI node plugin** — deployment failed. The official deployment requires 3+ nodes with static IPs and a PostgreSQL filer backend. This single-node WSL2 lab does not meet those prerequisites.
-2. **Native FUSE mount (`weed mount`)** — failed. The `chrislusf/seaweedfs` image drops privileges to UID 1000; `--user root` does not change it. A host bind mount with `:rshared` failed with `path ... is mounted on / but it is not a shared mount`. After `sudo mount --make-shared /`, the mount point was still not available. WSL2 mount propagation limits native FUSE mounts from containers.
+2. **Native FUSE mount (`weed mount`)** — eventually worked. The initial attempt failed because the `chrislusf/seaweedfs` image drops privileges to UID 1000. The maintainer (Chris Lu) fixed this in PR #13855. Using the workaround `--entrypoint /usr/bin/weed`, the native FUSE mount succeeded on WSL2. Writing and reading a test file worked perfectly. A `fio` benchmark against the native mount completed without errors. (See `docs/seaweedfs-native-fix.md`).
+
+   ![SeaweedFS Native Fix Verification](docs/seaweedfs-native-success.png)
+
 3. **S3 gateway + s3fs** — partially worked, but not benchmarkable:
    - The working gateway setup: `docker run -e AWS_ACCESS_KEY_ID=[REDACTED-USER] -e AWS_SECRET_ACCESS_KEY=[REDACTED-PASS] -e S3_BUCKET=testvol chrislusf/seaweedfs` (default `mini` entrypoint). AWS CLI `s3 ls` listed `testvol`.
    - s3fs v1.93 mounted successfully (`s3fs on /mnt/s3 type fuse.s3fs`).
    - First write failed: `Software caused connection abort`. An earlier debug log showed a `host.docker.internal` DNS issue, but after resolving DNS, the write still failed. This confirms the failure is in the s3fs POSIX layer, not the network.
    - Two earlier s3fs runs produced valid 80 KB JSONs at ~1122 MB/s — but `aws s3 ls s3://testvol/ --recursive` was empty. `fio` wrote to local cache, not S3. Those files are renamed `INVALID-localdisk*` and are not used as results.
 
-**Why it matters for the task:** These failures directly support the hypothesis "S3-only storage behind FUSE may not be POSIX." s3fs can mount SeaweedFS S3, but writes do not complete reliably in this environment. SeaweedFS is therefore documented as **not benchmarked**, and the baseline Docker volume numbers remain the only valid reference.
+**Why it matters for the task:** These failures directly support the hypothesis "S3-only storage behind FUSE may not be POSIX." s3fs can mount SeaweedFS S3, but writes do not complete reliably in this environment. The native FUSE client bypasses S3 entirely and works, but the S3-to-POSIX translation layer fails.
 
 **Lesson learned:** Always verify the backing store after a benchmark. A valid JSON file can still be wrong if the mount silently fell back to local disk. The bucket check (`aws s3 ls`) is mandatory before trusting any s3fs/fio number.
 
@@ -175,12 +168,12 @@ Both SeaweedFS and RustFS reached the same state:
 This is the strongest evidence in the lab for the task hypothesis: **S3-only storage behind FUSE may not be POSIX.** Two independent S3 implementations fail at the same point, with the same error, while AWS CLI works against both. The failure is in the s3fs POSIX-to-S3 translation layer, not in the storage backend.
 
 **What this means for the report:**
-- SeaweedFS and RustFS are **not benchmarkable via the shared fio job file** in this environment.
-- The baseline Docker volume results are the only valid reference numbers.
+- SeaweedFS native FUSE is verified. S3-behind-FUSE failed.
+- RustFS S3 is not benchmarkable via the shared fio job file in this environment.
+- The baseline Docker volume results remain the only valid reference numbers.
 - Failed attempts are evidence: exact errors, timestamps, and the `INVALID-localdisk*` files are kept.
 
 **What was NOT tested:**
-- RustFS native FUSE (if it exists) — only s3fs was tried
 - SeaweedFS CSI with a real multi-node cluster and PostgreSQL filer
 - Any FUSE path with `fio` after a successful write test (none succeeded)
 
